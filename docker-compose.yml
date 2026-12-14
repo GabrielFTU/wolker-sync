@@ -1,0 +1,63 @@
+name: elite-financeiro
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ELITE_SYNC_DB_PASSWORD: ${ELITE_SYNC_DB_PASSWORD}
+      APP_LEITURA_DB_PASSWORD: ${APP_LEITURA_DB_PASSWORD}
+      TZ: America/Sao_Paulo
+      PGTZ: America/Sao_Paulo
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  elitesync:
+    build:
+      context: .
+      dockerfile: src/EliteSync/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: America/Sao_Paulo
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=elite_sync;Password=${ELITE_SYNC_DB_PASSWORD}"
+      Nexus__BaseUrl: ${NEXUS_BASE_URL:-https://napi.nexus.ind.br}
+      Nexus__Token: ${NEXUS_TOKEN}
+      Nexus__IntervaloEntreRequisicoesMs: ${NEXUS_INTERVALO_MS:-700}
+      Sync__DataInicioCarga: ${SYNC_DATA_INICIO_CARGA:-2025-12-01}
+      Sync__IntervaloIncrementalMinutos: ${SYNC_INTERVALO_INCREMENTAL_MINUTOS:-60}
+      Sync__MargemDias: ${SYNC_MARGEM_DIAS:-2}
+      Sync__DiaCargaCompleta: ${SYNC_DIA_CARGA_COMPLETA:-Sunday}
+      Sync__HoraCargaCompleta: ${SYNC_HORA_CARGA_COMPLETA:-03:00}
+      Sync__ModoTeste: ${SYNC_MODO_TESTE:-false}
+      Logging__LogLevel__EliteSync.Api.NexusClient: ${LOG_NIVEL_NEXUS:-Information}
+
+volumes:
+  pgdata:
