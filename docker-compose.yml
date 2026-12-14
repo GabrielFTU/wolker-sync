@@ -102,7 +102,7 @@ services:
     depends_on:
       - api
     ports:
-      - "${WEB_PORTA:-8080}:8080"
+      - "${WEB_PORTA:-8090}:8080"
 
 volumes:
   pgdata:

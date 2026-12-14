@@ -77,3 +77,50 @@ export type Empresa = {
   ultimaSincronizacao: Sincronizacao | null
   cargaInicial: { mesesOk: number; mesesErro: number; mesesTotal: number }
 }
+
+export type EmpresaOpcao = { id: number; nome: string }
+
+export type FaixaAtraso = { faixa: 'A_VENCER' | '1_30' | '31_60' | '61_90' | 'MAIS_90'; saldo: number; quantidade: number }
+
+export type ResumoReceber = {
+  totais: {
+    hoje: string
+    totalAberto: number
+    qtdAberto: number
+    vencido: number
+    qtdVencido: number
+    aVencer: number
+    qtdAVencer: number
+    proximos7Dias: number
+    qtdProximos7Dias: number
+  }
+  faixas: FaixaAtraso[]
+  maioresDevedores: { nome: string; quantidade: number; aberto: number; vencido: number; maiorAtraso: number | null }[]
+  ultimaSincronizacao: string | null
+}
+
+export type TituloReceber = {
+  id: number
+  empresaId: number
+  empresaNome: string
+  cliente: string | null
+  documento: string | null
+  parcela: string | null
+  formaPagamento: string | null
+  tipo: string | null
+  status: string | null
+  emissao: string | null
+  vencimento: string | null
+  valor: number | null
+  saldo: number
+  diasAtraso: number | null
+}
+
+export type PaginaTitulos = {
+  itens: TituloReceber[]
+  total: number
+  somaValor: number
+  somaSaldo: number
+  pagina: number
+  tamanho: number
+}

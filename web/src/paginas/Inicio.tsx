@@ -5,18 +5,23 @@ export function Inicio({ usuario }: { usuario: Usuario }) {
   return (
     <section className="pagina">
       <h1>Relatórios</h1>
-      <div className="cartao vazio">
-        <p>
-          <strong>Os relatórios ainda estão sendo construídos.</strong>
+      <ul className="lista-relatorios">
+        <li>
+          <a className="cartao cartao-link" href={link('receber')}>
+            <strong>Contas a receber</strong>
+            <span className="discreto">Em aberto, vencido, atraso por faixa, maiores devedores e lista de títulos.</span>
+          </a>
+        </li>
+        <li className="cartao vazio">
+          <strong>Em breve</strong>
+          <span>Contas a pagar, fluxo de caixa e despesas por competência.</span>
+        </li>
+      </ul>
+      {usuario.perfil === 'admin' && (
+        <p className="discreto">
+          Os dados vêm da sincronização com a Nexus. Confira o andamento em <a href={link('empresas')}>Empresas</a>.
         </p>
-        <p>Fluxo de caixa, contas a pagar e a receber, aging e despesas por competência vão aparecer aqui.</p>
-        {usuario.perfil === 'admin' && (
-          <p>
-            Enquanto isso, cadastre os tokens da Nexus em <a href={link('empresas')}>Empresas</a> para a sincronização
-            começar.
-          </p>
-        )}
-      </div>
+      )}
     </section>
   )
 }

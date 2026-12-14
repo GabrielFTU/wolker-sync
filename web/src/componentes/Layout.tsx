@@ -26,6 +26,9 @@ export function Layout({ usuario, rota, aoSair, children }: Props) {
           <a href={link('inicio')} aria-current={atual('inicio')}>
             Relatórios
           </a>
+          <a href={link('receber')} aria-current={atual('receber')}>
+            Contas a receber
+          </a>
           {usuario.perfil === 'admin' && (
             <a href={link('empresas')} aria-current={atual('empresas')}>
               Empresas

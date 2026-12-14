@@ -5,6 +5,7 @@ import { Login } from './paginas/Login'
 import { Inicio } from './paginas/Inicio'
 import { Empresas } from './paginas/Empresas'
 import { MinhaSenha } from './paginas/MinhaSenha'
+import { Receber } from './paginas/Receber'
 import { useRota } from './rotas'
 
 type Sessao = { estado: 'verificando' } | { estado: 'anonimo'; aviso?: string } | { estado: 'logado'; usuario: Usuario }
@@ -59,6 +60,8 @@ export function App() {
         ) : (
           <SemPermissao />
         )
+      ) : rota === 'receber' ? (
+        <Receber />
       ) : rota === 'senha' ? (
         <MinhaSenha />
       ) : (

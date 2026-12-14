@@ -35,3 +35,19 @@ export function cnpjValido(valor: string): boolean {
   const p2 = [6, ...p1]
   return digito(c, p1) === Number(c[12]) && digito(c, p2) === Number(c[13])
 }
+
+const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+const moedaCompacta = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 })
+const inteiro = new Intl.NumberFormat('pt-BR')
+const percentual = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 })
+
+export const formatarMoeda = (v: number | null | undefined) => (v == null ? '—' : moeda.format(v))
+export const formatarMoedaCompacta = (v: number) => moedaCompacta.format(v)
+export const formatarInteiro = (v: number) => inteiro.format(v)
+export const formatarPercentual = (v: number) => percentual.format(v)
+
+export function formatarData(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const [a, m, d] = iso.slice(0, 10).split('-')
+  return a && m && d ? `${d}/${m}/${a}` : '—'
+}

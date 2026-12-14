@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 
-export type Rota = 'inicio' | 'empresas' | 'senha'
+export type Rota = 'inicio' | 'receber' | 'empresas' | 'senha'
 
 function lerRota(): Rota {
   const h = window.location.hash.replace(/^#\/?/, '')
-  if (h === 'empresas' || h === 'senha') return h
+  if (h === 'receber' || h === 'empresas' || h === 'senha') return h
   return 'inicio'
 }
 

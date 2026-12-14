@@ -52,6 +52,7 @@ builder.Services.AddSingleton(NpgsqlDataSource.Create(csb.ConnectionString));
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<UsuarioRepository>();
 builder.Services.AddSingleton<EmpresaRepository>();
+builder.Services.AddSingleton<ReceberRepository>();
 builder.Services.AddSingleton<ServicoSessao>();
 builder.Services.AddSingleton<TestadorNexus>();
 builder.Services.AddSingleton<InicializadorAdmin>();
@@ -196,6 +197,7 @@ app.MapGet("/api/saude", async (NpgsqlDataSource ds, CancellationToken ct) =>
 
 app.MapAuth();
 app.MapEmpresas();
+app.MapReceber();
 app.MapFallback(() => Respostas.Erro(StatusCodes.Status404NotFound, "Rota não encontrada."));
 
 await app.Services.GetRequiredService<InicializadorAdmin>().ExecutarAsync(app.Lifetime.ApplicationStopping);
