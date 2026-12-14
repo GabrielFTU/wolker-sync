@@ -215,6 +215,7 @@ export function Receber() {
           estado={titulos}
           mostrarEmpresa={!empresa && empresas.length > 1}
           mostrarForma={!forma}
+          ehCheque={/cheque/i.test(forma)}
           aoTentarDeNovo={() => setTentativa((t) => t + 1)}
           aoMudarPagina={(p) => {
             setPagina(p)
@@ -371,7 +372,7 @@ function FiltrosTitulos(p: PropsFiltros) {
         </select>
       </div>
       <div className="campo campo-crescer">
-        <label htmlFor={`${id}-busca`}>Cliente ou documento</label>
+        <label htmlFor={`${id}-busca`}>Cliente, documento ou nº do cheque</label>
         <input
           id={`${id}-busca`}
           type="search"
@@ -412,11 +413,12 @@ type PropsLista = {
   estado: Estado<PaginaTitulos>
   mostrarEmpresa: boolean
   mostrarForma: boolean
+  ehCheque: boolean
   aoTentarDeNovo: () => void
   aoMudarPagina: (p: number) => void
 }
 
-function ListaTitulos({ estado, mostrarEmpresa, mostrarForma, aoTentarDeNovo, aoMudarPagina }: PropsLista) {
+function ListaTitulos({ estado, mostrarEmpresa, mostrarForma, ehCheque, aoTentarDeNovo, aoMudarPagina }: PropsLista) {
   const d = estado.dados
   if (!d) {
     if (estado.estado === 'erro') {
@@ -456,7 +458,7 @@ function ListaTitulos({ estado, mostrarEmpresa, mostrarForma, aoTentarDeNovo, ao
               <tr>
                 <th scope="col">Vencimento</th>
                 <th scope="col">Cliente</th>
-                <th scope="col">Documento</th>
+                <th scope="col">{ehCheque ? 'Nº do cheque' : 'Documento'}</th>
                 {mostrarForma && <th scope="col">Forma</th>}
                 {mostrarEmpresa && <th scope="col">Empresa</th>}
                 <th scope="col" className="numero">
@@ -474,7 +476,7 @@ function ListaTitulos({ estado, mostrarEmpresa, mostrarForma, aoTentarDeNovo, ao
                   <td className="sem-quebra">{formatarData(t.vencimento)}</td>
                   <td className="celula-texto">{t.cliente ?? '—'}</td>
                   <td className="sem-quebra">
-                    {t.documento ?? '—'}
+                    {formatarDocumento(t)}
                     {t.parcela && <span className="discreto"> · {t.parcela}</span>}
                   </td>
                   {mostrarForma && <td className="sem-quebra">{t.formaPagamento ?? '—'}</td>}
@@ -515,6 +517,12 @@ function ListaTitulos({ estado, mostrarEmpresa, mostrarForma, aoTentarDeNovo, ao
       )}
     </div>
   )
+}
+
+function formatarDocumento(t: TituloReceber): string {
+  if (!t.documento) return '—'
+  if (/cheque/i.test(t.formaPagamento ?? '') && /^\d{1,6}$/.test(t.documento)) return t.documento.padStart(6, '0')
+  return t.documento
 }
 
 const nomesStatus: Record<string, string> = {

@@ -146,7 +146,7 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
             _ => "",
         });
         if (!string.IsNullOrEmpty(f.Busca))
-            where.Append(" AND (r.pessoa_nome ILIKE @Busca OR r.numero_documento ILIKE @Busca)");
+            where.Append(" AND (r.pessoa_nome ILIKE @Busca OR r.numero_documento ILIKE @Busca OR r.numero_documento = @BuscaNumero)");
         if (f.VencimentoDe is not null) where.Append(" AND r.data_vencimento >= @De::date");
         if (f.VencimentoAte is not null) where.Append(" AND r.data_vencimento <= @Ate::date");
 
@@ -184,6 +184,9 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
         var busca = string.IsNullOrEmpty(f.Busca)
             ? null
             : "%" + f.Busca.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        var buscaNumero = !string.IsNullOrEmpty(f.Busca) && f.Busca.All(char.IsAsciiDigit)
+            ? (f.Busca.TrimStart('0') is { Length: > 0 } semZeros ? semZeros : "0")
+            : null;
 
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         using var grid = await conn.QueryMultipleAsync(new CommandDefinition(sql, new
@@ -191,6 +194,7 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
             EmpresaId = f.EmpresaId,
             Forma = f.Forma,
             Busca = busca,
+            BuscaNumero = buscaNumero,
             De = f.VencimentoDe,
             Ate = f.VencimentoAte,
             Limite = f.Tamanho,
