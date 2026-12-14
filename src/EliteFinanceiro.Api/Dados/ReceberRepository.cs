@@ -6,7 +6,7 @@ namespace EliteFinanceiro.Api.Dados;
 
 public enum SituacaoReceber { Aberto, Vencido, AVencer, Baixado, Todos }
 
-public sealed record FiltroTitulosReceber(short? EmpresaId, SituacaoReceber Situacao, string? Busca,
+public sealed record FiltroTitulosReceber(short? EmpresaId, string? Forma, SituacaoReceber Situacao, string? Busca,
     DateTime? VencimentoDe, DateTime? VencimentoAte, int Pagina, int Tamanho);
 
 public sealed class TotaisReceber
@@ -74,11 +74,12 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
               FROM elite.conta_receber r
              WHERE r.status_normalizado IN ('ABERTA', 'PARCIAL')
                AND (@EmpresaId::smallint IS NULL OR r.empresa_id = @EmpresaId::smallint)
+               AND (@Forma::text IS NULL OR r.forma_pagamento_nome = @Forma::text)
         )
         """;
 
     public async Task<(TotaisReceber Totais, IReadOnlyList<FaixaAtraso> Faixas, IReadOnlyList<ClienteDevedor> Clientes, DateTime? UltimaSync)>
-        ResumoAsync(short? empresaId, CancellationToken ct)
+        ResumoAsync(short? empresaId, string? forma, CancellationToken ct)
     {
         var sql = $"""
             {CteAbertos}
@@ -124,7 +125,7 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
             """;
 
         await using var conn = await dataSource.OpenConnectionAsync(ct);
-        using var grid = await conn.QueryMultipleAsync(new CommandDefinition(sql, new { EmpresaId = empresaId }, cancellationToken: ct));
+        using var grid = await conn.QueryMultipleAsync(new CommandDefinition(sql, new { EmpresaId = empresaId, Forma = forma }, cancellationToken: ct));
         var totais = await grid.ReadSingleAsync<TotaisReceber>();
         var faixas = (await grid.ReadAsync<FaixaAtraso>()).ToList();
         var clientes = (await grid.ReadAsync<ClienteDevedor>()).ToList();
@@ -135,6 +136,7 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
     public async Task<(IReadOnlyList<TituloReceber> Itens, SomaTitulos Soma)> TitulosAsync(FiltroTitulosReceber f, CancellationToken ct)
     {
         var where = new StringBuilder("WHERE (@EmpresaId::smallint IS NULL OR r.empresa_id = @EmpresaId::smallint)");
+        if (f.Forma is not null) where.Append(" AND r.forma_pagamento_nome = @Forma");
         where.Append(f.Situacao switch
         {
             SituacaoReceber.Aberto => " AND r.status_normalizado IN ('ABERTA', 'PARCIAL')",
@@ -187,6 +189,7 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
         using var grid = await conn.QueryMultipleAsync(new CommandDefinition(sql, new
         {
             EmpresaId = f.EmpresaId,
+            Forma = f.Forma,
             Busca = busca,
             De = f.VencimentoDe,
             Ate = f.VencimentoAte,
@@ -196,6 +199,18 @@ public sealed class ReceberRepository(NpgsqlDataSource dataSource)
         var itens = (await grid.ReadAsync<TituloReceber>()).ToList();
         var soma = await grid.ReadSingleAsync<SomaTitulos>();
         return (itens, soma);
+    }
+
+    public async Task<IReadOnlyList<string>> FormasPagamentoAsync(CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return (await conn.QueryAsync<string>(new CommandDefinition("""
+            SELECT forma_pagamento_nome
+              FROM elite.conta_receber
+             WHERE forma_pagamento_nome IS NOT NULL AND forma_pagamento_nome <> ''
+             GROUP BY forma_pagamento_nome
+             ORDER BY forma_pagamento_nome
+            """, cancellationToken: ct))).ToList();
     }
 
     public async Task<IReadOnlyList<(short Id, string Nome)>> EmpresasAsync(CancellationToken ct)

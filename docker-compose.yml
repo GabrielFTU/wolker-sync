@@ -12,8 +12,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       ELITE_SYNC_DB_PASSWORD: ${ELITE_SYNC_DB_PASSWORD}
       APP_LEITURA_DB_PASSWORD: ${APP_LEITURA_DB_PASSWORD}
+      CONSULTA_DB_PASSWORD: ${CONSULTA_DB_PASSWORD:-}
       TZ: America/Sao_Paulo
       PGTZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:${PG_PORTA_LOCAL:-55432}:5432"
     command:
       - postgres
       - -c

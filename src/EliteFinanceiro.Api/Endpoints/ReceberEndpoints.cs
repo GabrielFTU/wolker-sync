@@ -22,19 +22,28 @@ public static class ReceberEndpoints
             Results.Ok((await repo.EmpresasAsync(ct)).Select(e => new EmpresaOpcao(e.Id, e.Nome))))
             .RequireAuthorization();
 
+        app.MapGet("/api/filtros/formas-pagamento-receber", async (ReceberRepository repo, IMemoryCache cache, CancellationToken ct) =>
+            Results.Ok(await cache.GetOrCreateAsync("receber:formas", async entrada =>
+            {
+                entrada.AbsoluteExpirationRelativeToNow = TempoCache;
+                return await repo.FormasPagamentoAsync(ct);
+            })))
+            .RequireAuthorization();
+
         var g = app.MapGroup("/api/receber").RequireAuthorization();
         g.MapGet("/resumo", ResumoAsync);
         g.MapGet("/titulos", TitulosAsync);
     }
 
-    private static async Task<IResult> ResumoAsync(short? empresa, ReceberRepository repo, IMemoryCache cache, CancellationToken ct)
+    private static async Task<IResult> ResumoAsync(short? empresa, string? forma, ReceberRepository repo, IMemoryCache cache, CancellationToken ct)
     {
         if (empresa is <= 0) return Respostas.Erro(StatusCodes.Status400BadRequest, "Empresa inválida.");
+        if (!LerForma(forma, out var formaPagamento)) return Respostas.Erro(StatusCodes.Status400BadRequest, "Forma de pagamento inválida.");
 
-        var resumo = await cache.GetOrCreateAsync($"receber:resumo:{empresa}", async entrada =>
+        var resumo = await cache.GetOrCreateAsync($"receber:resumo:{empresa}:{formaPagamento}", async entrada =>
         {
             entrada.AbsoluteExpirationRelativeToNow = TempoCache;
-            var (totais, faixas, clientes, ultimaSync) = await repo.ResumoAsync(empresa, ct);
+            var (totais, faixas, clientes, ultimaSync) = await repo.ResumoAsync(empresa, formaPagamento, ct);
             var completas = OrdemFaixas
                 .Select(f => faixas.FirstOrDefault(x => x.Faixa == f) ?? new FaixaAtraso { Faixa = f })
                 .ToList();
@@ -43,10 +52,11 @@ public static class ReceberEndpoints
         return Results.Ok(resumo);
     }
 
-    private static async Task<IResult> TitulosAsync(short? empresa, string? situacao, string? busca, string? de, string? ate,
+    private static async Task<IResult> TitulosAsync(short? empresa, string? forma, string? situacao, string? busca, string? de, string? ate,
         int? pagina, int? tamanho, ReceberRepository repo, CancellationToken ct)
     {
         if (empresa is <= 0) return Respostas.Erro(StatusCodes.Status400BadRequest, "Empresa inválida.");
+        if (!LerForma(forma, out var formaPagamento)) return Respostas.Erro(StatusCodes.Status400BadRequest, "Forma de pagamento inválida.");
 
         SituacaoReceber? sit = (situacao ?? "aberto").ToLowerInvariant() switch
         {
@@ -71,8 +81,14 @@ public static class ReceberEndpoints
         var pag = Math.Clamp(pagina ?? 1, 1, 100_000);
 
         var (itens, soma) = await repo.TitulosAsync(
-            new FiltroTitulosReceber(empresa, sit.Value, string.IsNullOrEmpty(termo) ? null : termo, dataDe, dataAte, pag, tam), ct);
+            new FiltroTitulosReceber(empresa, formaPagamento, sit.Value, string.IsNullOrEmpty(termo) ? null : termo, dataDe, dataAte, pag, tam), ct);
         return Results.Ok(new PaginaTitulosDto(itens, soma.Total, soma.Valor, soma.Saldo, pag, tam));
+    }
+
+    private static bool LerForma(string? texto, out string? forma)
+    {
+        forma = string.IsNullOrWhiteSpace(texto) ? null : texto;
+        return forma is null || (forma.Length <= 100 && !forma.Any(char.IsControl));
     }
 
     private static bool LerData(string? texto, out DateTime? data)

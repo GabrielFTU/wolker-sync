@@ -896,3 +896,15 @@ h2[tabindex='-1']:focus {
     width: 100%;
   }
 }
+
+.filtros-topo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-3);
+}
+
+@media (max-width: 640px) {
+  .filtros-topo {
+    width: 100%;
+  }
+}

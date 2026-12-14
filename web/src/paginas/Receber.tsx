@@ -49,6 +49,8 @@ function useDebounce<T>(valor: T, ms: number): T {
 export function Receber() {
   const [empresas, setEmpresas] = useState<EmpresaOpcao[]>([])
   const [empresa, setEmpresa] = useState('')
+  const [formas, setFormas] = useState<string[]>([])
+  const [forma, setForma] = useState('')
   const [situacao, setSituacao] = useState<Situacao>('aberto')
   const [busca, setBusca] = useState('')
   const [de, setDe] = useState('')
@@ -60,7 +62,8 @@ export function Receber() {
   const buscaAplicada = useDebounce(busca.trim(), 400)
   const tituloLista = useRef<HTMLHeadingElement>(null)
   const idEmpresa = useId()
-  const chaveFiltros = [empresa, situacao, buscaAplicada, de, ate].join('|')
+  const idForma = useId()
+  const chaveFiltros = [empresa, forma, situacao, buscaAplicada, de, ate].join('|')
   const pagina = paginaEscolhida.chave === chaveFiltros ? paginaEscolhida.pagina : 1
   const setPagina = (p: number) => setPaginaEscolhida({ chave: chaveFiltros, pagina: p })
 
@@ -69,26 +72,32 @@ export function Receber() {
     api<EmpresaOpcao[]>('/filtros/empresas', { sinal: c.signal })
       .then(setEmpresas)
       .catch(() => setEmpresas([]))
+    api<string[]>('/filtros/formas-pagamento-receber', { sinal: c.signal })
+      .then(setFormas)
+      .catch(() => setFormas([]))
     return () => c.abort()
   }, [])
 
   useEffect(() => {
     const c = new AbortController()
     setResumo((r) => ({ estado: 'carregando', dados: r.dados }))
-    const q = empresa ? `?empresa=${empresa}` : ''
-    api<ResumoReceber>(`/receber/resumo${q}`, { sinal: c.signal })
+    const q = new URLSearchParams()
+    if (empresa) q.set('empresa', empresa)
+    if (forma) q.set('forma', forma)
+    api<ResumoReceber>(`/receber/resumo?${q}`, { sinal: c.signal })
       .then((dados) => setResumo({ estado: 'pronto', dados }))
       .catch((e) => {
         if (!(e instanceof DOMException)) setResumo((r) => ({ estado: 'erro', mensagem: mensagemDeErro(e), dados: r.dados }))
       })
     return () => c.abort()
-  }, [empresa, tentativa])
+  }, [empresa, forma, tentativa])
 
   useEffect(() => {
     const c = new AbortController()
     setTitulos((t) => ({ estado: 'carregando', dados: t.dados }))
     const q = new URLSearchParams({ situacao, pagina: String(pagina), tamanho: String(TAMANHO_PAGINA) })
     if (empresa) q.set('empresa', empresa)
+    if (forma) q.set('forma', forma)
     if (buscaAplicada) q.set('busca', buscaAplicada)
     if (de) q.set('de', de)
     if (ate) q.set('ate', ate)
@@ -98,7 +107,7 @@ export function Receber() {
         if (!(e instanceof DOMException)) setTitulos((t) => ({ estado: 'erro', mensagem: mensagemDeErro(e), dados: t.dados }))
       })
     return () => c.abort()
-  }, [empresa, situacao, buscaAplicada, de, ate, pagina, tentativa])
+  }, [empresa, forma, situacao, buscaAplicada, de, ate, pagina, tentativa])
 
   function verCliente(nome: string) {
     setBusca(nome)
@@ -124,6 +133,20 @@ export function Receber() {
             )}
           </p>
         </div>
+        <div className="filtros-topo">
+        {formas.length > 0 && (
+          <div className="campo campo-inline">
+            <label htmlFor={idForma}>Forma de pagamento</label>
+            <select id={idForma} value={forma} onChange={(e) => setForma(e.target.value)}>
+              <option value="">Todas as formas</option>
+              {formas.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {empresas.length > 1 && (
           <div className="campo campo-inline">
             <label htmlFor={idEmpresa}>Empresa</label>
@@ -137,7 +160,17 @@ export function Receber() {
             </select>
           </div>
         )}
+        </div>
       </div>
+
+      {forma && (
+        <p className="aviso">
+          Mostrando só títulos com forma de pagamento <strong>{forma}</strong>.{' '}
+          <button type="button" className="botao-link" onClick={() => setForma('')}>
+            Ver todas as formas
+          </button>
+        </p>
+      )}
 
       {resumo.estado === 'erro' && (
         <div className="erro erro-com-acao" role="alert">
@@ -181,6 +214,7 @@ export function Receber() {
         <ListaTitulos
           estado={titulos}
           mostrarEmpresa={!empresa && empresas.length > 1}
+          mostrarForma={!forma}
           aoTentarDeNovo={() => setTentativa((t) => t + 1)}
           aoMudarPagina={(p) => {
             setPagina(p)
@@ -377,11 +411,12 @@ function FiltrosTitulos(p: PropsFiltros) {
 type PropsLista = {
   estado: Estado<PaginaTitulos>
   mostrarEmpresa: boolean
+  mostrarForma: boolean
   aoTentarDeNovo: () => void
   aoMudarPagina: (p: number) => void
 }
 
-function ListaTitulos({ estado, mostrarEmpresa, aoTentarDeNovo, aoMudarPagina }: PropsLista) {
+function ListaTitulos({ estado, mostrarEmpresa, mostrarForma, aoTentarDeNovo, aoMudarPagina }: PropsLista) {
   const d = estado.dados
   if (!d) {
     if (estado.estado === 'erro') {
@@ -422,6 +457,7 @@ function ListaTitulos({ estado, mostrarEmpresa, aoTentarDeNovo, aoMudarPagina }:
                 <th scope="col">Vencimento</th>
                 <th scope="col">Cliente</th>
                 <th scope="col">Documento</th>
+                {mostrarForma && <th scope="col">Forma</th>}
                 {mostrarEmpresa && <th scope="col">Empresa</th>}
                 <th scope="col" className="numero">
                   Valor
@@ -441,6 +477,7 @@ function ListaTitulos({ estado, mostrarEmpresa, aoTentarDeNovo, aoMudarPagina }:
                     {t.documento ?? '—'}
                     {t.parcela && <span className="discreto"> · {t.parcela}</span>}
                   </td>
+                  {mostrarForma && <td className="sem-quebra">{t.formaPagamento ?? '—'}</td>}
                   {mostrarEmpresa && <td className="celula-texto">{t.empresaNome}</td>}
                   <td className="numero">{formatarMoeda(t.valor)}</td>
                   <td className="numero">{formatarMoeda(t.saldo)}</td>
