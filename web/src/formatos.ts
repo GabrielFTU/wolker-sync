@@ -1,0 +1,37 @@
+const dataHora = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  dateStyle: 'short',
+  timeStyle: 'short',
+})
+
+export function formatarDataHora(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : dataHora.format(d)
+}
+
+export function apenasDigitos(valor: string): string {
+  return valor.replace(/\D/g, '')
+}
+
+export function mascararCnpj(valor: string): string {
+  const d = apenasDigitos(valor).slice(0, 14)
+  return d
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d)/, '$1-$2')
+}
+
+export function cnpjValido(valor: string): boolean {
+  const c = apenasDigitos(valor)
+  if (c.length !== 14 || /^(\d)\1+$/.test(c)) return false
+  const digito = (base: string, pesos: number[]) => {
+    const soma = pesos.reduce((s, p, i) => s + Number(base[i]) * p, 0)
+    const resto = soma % 11
+    return resto < 2 ? 0 : 11 - resto
+  }
+  const p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+  const p2 = [6, ...p1]
+  return digito(c, p1) === Number(c[12]) && digito(c, p2) === Number(c[13])
+}

@@ -9,16 +9,16 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
 {
     private const string SqlUpsert = """
         INSERT INTO elite.conta_pagar AS t (
-            uuid, pessoa_uuid, pessoa_nome, descricao, numero_documento, parcela, quantidade_parcela,
+            empresa_id, uuid, pessoa_uuid, pessoa_nome, descricao, numero_documento, parcela, quantidade_parcela,
             parcela_descricao, forma_pagamento_uuid, forma_pagamento_nome, tipo, status_parcela,
             data_emissao, data_vencimento, data_competencia, valor, saldo, conferido, previsao,
             raw, sincronizado_em)
         VALUES (
-            @Uuid, @PessoaUuid, @PessoaNome, @Descricao, @NumeroDocumento, @Parcela, @QuantidadeParcela,
+            @EmpresaId, @Uuid, @PessoaUuid, @PessoaNome, @Descricao, @NumeroDocumento, @Parcela, @QuantidadeParcela,
             @ParcelaDescricao, @FormaPagamentoUuid, @FormaPagamentoNome, @Tipo, @StatusParcela,
             @DataEmissao::date, @DataVencimento::date, @DataCompetencia::date, @Valor, @Saldo, @Conferido, @Previsao,
             @Raw::jsonb, now())
-        ON CONFLICT (uuid) DO UPDATE SET
+        ON CONFLICT (empresa_id, uuid) DO UPDATE SET
             pessoa_uuid          = EXCLUDED.pessoa_uuid,
             pessoa_nome          = EXCLUDED.pessoa_nome,
             descricao            = EXCLUDED.descricao,
@@ -40,17 +40,17 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
             raw                  = EXCLUDED.raw,
             sincronizado_em      = now()
         WHERE t.raw IS DISTINCT FROM EXCLUDED.raw
-        RETURNING (xmax = 0) AS inserido
+        RETURNING id AS "Id", (xmax = 0) AS "Inserido"
         """;
 
     private const string SqlApagarFilhos = """
-        DELETE FROM elite.conta_pagar_apropriacao WHERE conta_pagar_uuid = @Uuid;
-        DELETE FROM elite.conta_pagar_baixa       WHERE conta_pagar_uuid = @Uuid;
+        DELETE FROM elite.conta_pagar_apropriacao WHERE conta_pagar_id = @Id;
+        DELETE FROM elite.conta_pagar_baixa       WHERE conta_pagar_id = @Id;
         """;
 
     private const string SqlApropriacao = """
-        INSERT INTO elite.conta_pagar_apropriacao (conta_pagar_uuid, conta_uuid, conta_descricao, valor)
-        VALUES (@ContaPagarUuid, @ContaUuid, @ContaDescricao, @Valor)
+        INSERT INTO elite.conta_pagar_apropriacao (conta_pagar_id, conta_uuid, conta_descricao, valor)
+        VALUES (@ContaPagarId, @ContaUuid, @ContaDescricao, @Valor)
         RETURNING id
         """;
 
@@ -60,11 +60,11 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
         """;
 
     private const string SqlBaixa = """
-        INSERT INTO elite.conta_pagar_baixa (conta_pagar_uuid, sequencia, data_baixa, valor_baixa, raw)
-        VALUES (@ContaPagarUuid, @Sequencia, @DataBaixa::date, @ValorBaixa, @Raw::jsonb)
+        INSERT INTO elite.conta_pagar_baixa (conta_pagar_id, sequencia, data_baixa, valor_baixa, raw)
+        VALUES (@ContaPagarId, @Sequencia, @DataBaixa::date, @ValorBaixa, @Raw::jsonb)
         """;
 
-    public async Task<ResultadoGravacao> GravarLoteAsync(IReadOnlyList<ContaPagarNexus> titulos, CancellationToken ct)
+    public async Task<ResultadoGravacao> GravarLoteAsync(short empresaId, IReadOnlyList<ContaPagarNexus> titulos, CancellationToken ct)
     {
         if (titulos.Count == 0) return default;
 
@@ -74,8 +74,9 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
 
         foreach (var t in titulos)
         {
-            var inserido = await conn.QuerySingleOrDefaultAsync<bool?>(new CommandDefinition(SqlUpsert, new
+            var linha = await conn.QuerySingleOrDefaultAsync<LinhaUpsert>(new CommandDefinition(SqlUpsert, new
             {
+                EmpresaId = empresaId,
                 t.Uuid, t.PessoaUuid, t.PessoaNome, t.Descricao, t.NumeroDocumento, t.Parcela, t.QuantidadeParcela,
                 t.ParcelaDescricao, t.FormaPagamentoUuid, t.FormaPagamentoNome, t.Tipo, t.StatusParcela,
                 DataEmissao = ParaParametro(t.DataEmissao),
@@ -84,26 +85,26 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
                 t.Valor, t.Saldo, t.Conferido, t.Previsao, t.Raw,
             }, tx, cancellationToken: ct));
 
-            if (inserido is null) { inalterados++; continue; }
+            if (linha is null) { inalterados++; continue; }
 
-            if (inserido.Value) inseridos++;
+            if (linha.Inserido) inseridos++;
             else
             {
                 atualizados++;
-                await conn.ExecuteAsync(new CommandDefinition(SqlApagarFilhos, new { t.Uuid }, tx, cancellationToken: ct));
+                await conn.ExecuteAsync(new CommandDefinition(SqlApagarFilhos, new { linha.Id }, tx, cancellationToken: ct));
             }
 
             foreach (var a in t.Apropriacoes)
             {
-                var id = await conn.ExecuteScalarAsync<int>(new CommandDefinition(SqlApropriacao, new
+                var apropriacaoId = await conn.ExecuteScalarAsync<long>(new CommandDefinition(SqlApropriacao, new
                 {
-                    ContaPagarUuid = t.Uuid, a.ContaUuid, a.ContaDescricao, a.Valor,
+                    ContaPagarId = linha.Id, a.ContaUuid, a.ContaDescricao, a.Valor,
                 }, tx, cancellationToken: ct));
 
                 if (a.CentrosDeCusto.Count > 0)
                 {
                     await conn.ExecuteAsync(new CommandDefinition(SqlCentroCusto,
-                        a.CentrosDeCusto.Select(cc => new { ApropriacaoId = id, cc.Uuid, cc.Descricao, cc.Valor }),
+                        a.CentrosDeCusto.Select(cc => new { ApropriacaoId = apropriacaoId, cc.Uuid, cc.Descricao, cc.Valor }),
                         tx, cancellationToken: ct));
                 }
             }
@@ -113,7 +114,7 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
                 await conn.ExecuteAsync(new CommandDefinition(SqlBaixa,
                     t.Baixas.Select(b => new
                     {
-                        ContaPagarUuid = t.Uuid, b.Sequencia, DataBaixa = ParaParametro(b.Data), ValorBaixa = b.Valor, b.Raw,
+                        ContaPagarId = linha.Id, b.Sequencia, DataBaixa = ParaParametro(b.Data), ValorBaixa = b.Valor, b.Raw,
                     }),
                     tx, cancellationToken: ct));
             }
@@ -123,18 +124,18 @@ public sealed class ContaPagarRepository(NpgsqlDataSource dataSource)
         return new ResultadoGravacao(inseridos, atualizados, inalterados);
     }
 
-    public async Task<IReadOnlyList<ContagemTipoStatus>> ContarTiposStatusAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<ContagemTipoStatus>> ContarTiposStatusAsync(short empresaId, CancellationToken ct)
     {
         const string sql = """
             SELECT 'tipo' AS "Campo", tipo AS "ValorApi", tipo_normalizado AS "Normalizado", count(*) AS "Quantidade"
-              FROM elite.conta_pagar GROUP BY tipo, tipo_normalizado
+              FROM elite.conta_pagar WHERE empresa_id = @EmpresaId GROUP BY tipo, tipo_normalizado
             UNION ALL
             SELECT 'status', status_parcela, status_normalizado, count(*)
-              FROM elite.conta_pagar GROUP BY status_parcela, status_normalizado
+              FROM elite.conta_pagar WHERE empresa_id = @EmpresaId GROUP BY status_parcela, status_normalizado
             ORDER BY 1, 4 DESC
             """;
         await using var conn = await dataSource.OpenConnectionAsync(ct);
-        var linhas = await conn.QueryAsync<ContagemTipoStatus>(new CommandDefinition(sql, cancellationToken: ct));
+        var linhas = await conn.QueryAsync<ContagemTipoStatus>(new CommandDefinition(sql, new { EmpresaId = empresaId }, cancellationToken: ct));
         return linhas.ToList();
     }
 }

@@ -49,7 +49,7 @@ services:
       TZ: America/Sao_Paulo
       ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=elite_sync;Password=${ELITE_SYNC_DB_PASSWORD}"
       Nexus__BaseUrl: ${NEXUS_BASE_URL:-https://napi.nexus.ind.br}
-      Nexus__Token: ${NEXUS_TOKEN}
+      Seguranca__ChaveTokens: ${ELITE_CHAVE_TOKENS}
       Nexus__IntervaloEntreRequisicoesMs: ${NEXUS_INTERVALO_MS:-700}
       Sync__DataInicioCarga: ${SYNC_DATA_INICIO_CARGA:-2025-12-01}
       Sync__IntervaloIncrementalMinutos: ${SYNC_INTERVALO_INCREMENTAL_MINUTOS:-60}
@@ -57,7 +57,52 @@ services:
       Sync__DiaCargaCompleta: ${SYNC_DIA_CARGA_COMPLETA:-Sunday}
       Sync__HoraCargaCompleta: ${SYNC_HORA_CARGA_COMPLETA:-03:00}
       Sync__ModoTeste: ${SYNC_MODO_TESTE:-false}
+      Sync__ModoTesteCnpj: ${SYNC_MODO_TESTE_CNPJ:-}
       Logging__LogLevel__EliteSync.Api.NexusClient: ${LOG_NIVEL_NEXUS:-Information}
+
+  api:
+    build:
+      context: .
+      dockerfile: src/EliteFinanceiro.Api/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: America/Sao_Paulo
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=app_leitura;Password=${APP_LEITURA_DB_PASSWORD}"
+      Seguranca__ChaveTokens: ${ELITE_CHAVE_TOKENS}
+      Auth__ChaveJwt: ${JWT_CHAVE}
+      Auth__HorasSessao: ${SESSAO_HORAS:-8}
+      Auth__CookieSegura: ${COOKIE_SEGURA:-false}
+      Nexus__BaseUrl: ${NEXUS_BASE_URL:-https://napi.nexus.ind.br}
+      AdminInicial__Email: ${ADMIN_EMAIL:-}
+      AdminInicial__Nome: ${ADMIN_NOME:-Administrador}
+      AdminInicial__Senha: ${ADMIN_SENHA_INICIAL:-}
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORTA:-8080}:8080"
 
 volumes:
   pgdata:

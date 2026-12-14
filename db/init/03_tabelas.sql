@@ -1,7 +1,27 @@
 SET search_path TO elite, public;
 
+CREATE TABLE elite.empresa (
+    id                      smallserial     PRIMARY KEY,
+    cnpj                    char(14)        NOT NULL,
+    nome                    text            NOT NULL,
+    ativo                   boolean         NOT NULL DEFAULT true,
+    token_cifrado           bytea,
+    token_final             text,
+    token_atualizado_em     timestamptz,
+    ultimo_teste_em         timestamptz,
+    ultimo_teste_ok         boolean,
+    ultimo_teste_mensagem   text,
+    criado_em               timestamptz     NOT NULL DEFAULT now(),
+    atualizado_em           timestamptz     NOT NULL DEFAULT now(),
+    CONSTRAINT uq_empresa_cnpj UNIQUE (cnpj),
+    CONSTRAINT ck_empresa_cnpj CHECK (cnpj ~ '^[0-9]{14}$'),
+    CONSTRAINT ck_empresa_token CHECK ((token_cifrado IS NULL) = (token_final IS NULL))
+);
+
 CREATE TABLE elite.conta_pagar (
-    uuid                    text            PRIMARY KEY,
+    id                      bigserial       PRIMARY KEY,
+    empresa_id              smallint        NOT NULL REFERENCES elite.empresa(id),
+    uuid                    text            NOT NULL,
     pessoa_uuid             text,
     pessoa_nome             text,
     descricao               text,
@@ -23,37 +43,40 @@ CREATE TABLE elite.conta_pagar (
     raw                     jsonb           NOT NULL,
     sincronizado_em         timestamptz     NOT NULL DEFAULT now(),
     tipo_normalizado        text GENERATED ALWAYS AS (elite.fn_tipo_titulo(tipo)) STORED,
-    status_normalizado      text GENERATED ALWAYS AS (elite.fn_status_titulo(status_parcela)) STORED
+    status_normalizado      text GENERATED ALWAYS AS (elite.fn_status_titulo(status_parcela)) STORED,
+    CONSTRAINT uq_conta_pagar UNIQUE (empresa_id, uuid)
 );
 
 CREATE TABLE elite.conta_pagar_apropriacao (
-    id                      serial          PRIMARY KEY,
-    conta_pagar_uuid        text            NOT NULL REFERENCES elite.conta_pagar(uuid) ON DELETE CASCADE,
+    id                      bigserial       PRIMARY KEY,
+    conta_pagar_id          bigint          NOT NULL REFERENCES elite.conta_pagar(id) ON DELETE CASCADE,
     conta_uuid              text,
     conta_descricao         text,
     valor                   numeric(15,2)
 );
 
 CREATE TABLE elite.conta_pagar_apropriacao_cc (
-    id                      serial          PRIMARY KEY,
-    apropriacao_id          int             NOT NULL REFERENCES elite.conta_pagar_apropriacao(id) ON DELETE CASCADE,
+    id                      bigserial       PRIMARY KEY,
+    apropriacao_id          bigint          NOT NULL REFERENCES elite.conta_pagar_apropriacao(id) ON DELETE CASCADE,
     centro_custo_uuid       text,
     centro_custo_descricao  text,
     valor                   numeric(15,2)
 );
 
 CREATE TABLE elite.conta_pagar_baixa (
-    id                      serial          PRIMARY KEY,
-    conta_pagar_uuid        text            NOT NULL REFERENCES elite.conta_pagar(uuid) ON DELETE CASCADE,
+    id                      bigserial       PRIMARY KEY,
+    conta_pagar_id          bigint          NOT NULL REFERENCES elite.conta_pagar(id) ON DELETE CASCADE,
     sequencia               int             NOT NULL,
     data_baixa              date,
     valor_baixa             numeric(15,2),
     raw                     jsonb           NOT NULL,
-    CONSTRAINT uq_conta_pagar_baixa UNIQUE (conta_pagar_uuid, sequencia)
+    CONSTRAINT uq_conta_pagar_baixa UNIQUE (conta_pagar_id, sequencia)
 );
 
 CREATE TABLE elite.conta_receber (
-    conta_uuid              text            PRIMARY KEY,
+    id                      bigserial       PRIMARY KEY,
+    empresa_id              smallint        NOT NULL REFERENCES elite.empresa(id),
+    conta_uuid              text            NOT NULL,
     id_nexus                bigint,
     pessoa_uuid             text,
     pessoa_nome             text,
@@ -74,12 +97,13 @@ CREATE TABLE elite.conta_receber (
     raw                     jsonb           NOT NULL,
     sincronizado_em         timestamptz     NOT NULL DEFAULT now(),
     tipo_normalizado        text GENERATED ALWAYS AS (elite.fn_tipo_titulo(tipo)) STORED,
-    status_normalizado      text GENERATED ALWAYS AS (elite.fn_status_titulo(status_parcela)) STORED
+    status_normalizado      text GENERATED ALWAYS AS (elite.fn_status_titulo(status_parcela)) STORED,
+    CONSTRAINT uq_conta_receber UNIQUE (empresa_id, conta_uuid)
 );
 
 CREATE TABLE elite.conta_receber_baixa (
-    id                      serial          PRIMARY KEY,
-    conta_receber_uuid      text            NOT NULL REFERENCES elite.conta_receber(conta_uuid) ON DELETE CASCADE,
+    id                      bigserial       PRIMARY KEY,
+    conta_receber_id        bigint          NOT NULL REFERENCES elite.conta_receber(id) ON DELETE CASCADE,
     sequencia               int             NOT NULL,
     baixa_uuid              text,
     data_baixa              date,
@@ -89,10 +113,11 @@ CREATE TABLE elite.conta_receber_baixa (
     desconto                numeric(15,2),
     total                   numeric(15,2),
     raw                     jsonb           NOT NULL,
-    CONSTRAINT uq_conta_receber_baixa UNIQUE (conta_receber_uuid, sequencia)
+    CONSTRAINT uq_conta_receber_baixa UNIQUE (conta_receber_id, sequencia)
 );
 
 CREATE TABLE elite.sync_carga (
+    empresa_id              smallint        NOT NULL REFERENCES elite.empresa(id),
     endpoint                text            NOT NULL,
     mes                     date            NOT NULL,
     total_api               int,
@@ -100,13 +125,14 @@ CREATE TABLE elite.sync_carga (
     status                  text            NOT NULL DEFAULT 'pendente',
     erro                    text,
     atualizado_em           timestamptz     NOT NULL DEFAULT now(),
-    CONSTRAINT pk_sync_carga PRIMARY KEY (endpoint, mes),
+    CONSTRAINT pk_sync_carga PRIMARY KEY (empresa_id, endpoint, mes),
     CONSTRAINT ck_sync_carga_status CHECK (status IN ('pendente', 'ok', 'erro')),
     CONSTRAINT ck_sync_carga_mes CHECK (mes = date_trunc('month', mes)::date)
 );
 
 CREATE TABLE elite.sync_execucao (
     id                      serial          PRIMARY KEY,
+    empresa_id              smallint        REFERENCES elite.empresa(id),
     tipo                    text            NOT NULL,
     inicio                  timestamptz     NOT NULL DEFAULT now(),
     fim                     timestamptz,

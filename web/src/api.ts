@@ -1,0 +1,79 @@
+export class ErroApi extends Error {
+  constructor(public status: number, mensagem: string) {
+    super(mensagem)
+  }
+}
+
+export const EVENTO_SESSAO_EXPIRADA = 'elite:sessao-expirada'
+
+type Opcoes = { metodo?: 'GET' | 'POST' | 'PUT'; corpo?: unknown; sinal?: AbortSignal }
+
+export async function api<T>(caminho: string, { metodo = 'GET', corpo, sinal }: Opcoes = {}): Promise<T> {
+  const cabecalhos: Record<string, string> = { Accept: 'application/json', 'X-Elite': '1' }
+  if (corpo !== undefined) cabecalhos['Content-Type'] = 'application/json'
+
+  let resposta: Response
+  try {
+    resposta = await fetch('/api' + caminho, {
+      method: metodo,
+      headers: cabecalhos,
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      credentials: 'same-origin',
+      signal: sinal,
+    })
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    throw new ErroApi(0, 'Sem conexão com o servidor. Verifique a rede e tente de novo.')
+  }
+
+  if (resposta.status === 204) return undefined as T
+
+  let dados: unknown = null
+  try {
+    dados = await resposta.json()
+  } catch {
+    dados = null
+  }
+
+  if (!resposta.ok) {
+    if (resposta.status === 401 && caminho !== '/auth/login') {
+      window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA))
+    }
+    const mensagem =
+      dados && typeof dados === 'object' && 'mensagem' in dados && typeof dados.mensagem === 'string'
+        ? dados.mensagem
+        : `O servidor respondeu com erro ${resposta.status}.`
+    throw new ErroApi(resposta.status, mensagem)
+  }
+  return dados as T
+}
+
+export function mensagemDeErro(e: unknown): string {
+  if (e instanceof ErroApi) return e.message
+  return 'Algo deu errado. Tente de novo.'
+}
+
+export type Usuario = { id: number; nome: string; email: string; perfil: 'admin' | 'financeiro' | 'leitura' }
+
+export type Sincronizacao = {
+  tipo: 'carga_inicial' | 'incremental' | 'completa' | 'teste'
+  status: 'executando' | 'ok' | 'erro' | 'cancelado'
+  inicio: string
+  fim: string | null
+  erro: string | null
+}
+
+export type Empresa = {
+  id: number
+  cnpj: string
+  cnpjFormatado: string
+  nome: string
+  ativo: boolean
+  tokenFinal: string | null
+  tokenAtualizadoEm: string | null
+  ultimoTesteEm: string | null
+  ultimoTesteOk: boolean | null
+  ultimoTesteMensagem: string | null
+  ultimaSincronizacao: Sincronizacao | null
+  cargaInicial: { mesesOk: number; mesesErro: number; mesesTotal: number }
+}

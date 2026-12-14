@@ -37,43 +37,48 @@ public sealed class SyncControleRepository(NpgsqlDataSource dataSource)
             """, cancellationToken: ct));
     }
 
-    public async Task<bool> CargaInicialConcluidaAsync(CancellationToken ct)
+    public async Task<bool> CargaInicialConcluidaAsync(short empresaId, CancellationToken ct)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         return await conn.ExecuteScalarAsync<bool>(new CommandDefinition("""
-            SELECT EXISTS (SELECT 1 FROM elite.sync_execucao WHERE tipo = 'carga_inicial' AND status = 'ok')
-            """, cancellationToken: ct));
+            SELECT EXISTS (
+                SELECT 1 FROM elite.sync_execucao
+                 WHERE empresa_id = @EmpresaId AND tipo = 'carga_inicial' AND status = 'ok')
+            """, new { EmpresaId = empresaId }, cancellationToken: ct));
     }
 
-    public async Task GarantirMesesAsync(IEnumerable<string> endpoints, IEnumerable<DateOnly> meses, CancellationToken ct)
+    public async Task GarantirMesesAsync(short empresaId, IEnumerable<string> endpoints, IEnumerable<DateOnly> meses, CancellationToken ct)
     {
         var linhas = (from e in endpoints
                       from m in meses
-                      select new { Endpoint = e, Mes = ConversaoData.ParaParametro(m) }).ToList();
+                      select new { EmpresaId = empresaId, Endpoint = e, Mes = ConversaoData.ParaParametro(m) }).ToList();
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await conn.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO elite.sync_carga (endpoint, mes, status, atualizado_em)
-            VALUES (@Endpoint, @Mes::date, 'pendente', now())
-            ON CONFLICT (endpoint, mes) DO NOTHING
+            INSERT INTO elite.sync_carga (empresa_id, endpoint, mes, status, atualizado_em)
+            VALUES (@EmpresaId, @Endpoint, @Mes::date, 'pendente', now())
+            ON CONFLICT (empresa_id, endpoint, mes) DO NOTHING
             """, linhas, cancellationToken: ct));
     }
 
-    public async Task<IReadOnlyList<MesCarga>> ListarMesesNaoConcluidosAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<MesCarga>> ListarMesesNaoConcluidosAsync(short empresaId, CancellationToken ct)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         var linhas = await conn.QueryAsync<(string Endpoint, DateTime Mes)>(new CommandDefinition("""
-            SELECT endpoint, mes FROM elite.sync_carga WHERE status <> 'ok' ORDER BY mes, endpoint
-            """, cancellationToken: ct));
+            SELECT endpoint, mes FROM elite.sync_carga
+             WHERE empresa_id = @EmpresaId AND status <> 'ok'
+             ORDER BY mes, endpoint
+            """, new { EmpresaId = empresaId }, cancellationToken: ct));
         return linhas.Select(l => new MesCarga(l.Endpoint, DateOnly.FromDateTime(l.Mes))).ToList();
     }
 
-    public async Task MarcarMesAsync(string endpoint, DateOnly mes, long? totalApi, int totalGravado, bool ok, string? erro, CancellationToken ct)
+    public async Task MarcarMesAsync(short empresaId, string endpoint, DateOnly mes, long? totalApi, int totalGravado,
+        bool ok, string? erro, CancellationToken ct)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await conn.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO elite.sync_carga (endpoint, mes, total_api, total_gravado, status, erro, atualizado_em)
-            VALUES (@Endpoint, @Mes::date, @TotalApi, @TotalGravado, @Status, @Erro, now())
-            ON CONFLICT (endpoint, mes) DO UPDATE SET
+            INSERT INTO elite.sync_carga (empresa_id, endpoint, mes, total_api, total_gravado, status, erro, atualizado_em)
+            VALUES (@EmpresaId, @Endpoint, @Mes::date, @TotalApi, @TotalGravado, @Status, @Erro, now())
+            ON CONFLICT (empresa_id, endpoint, mes) DO UPDATE SET
                 total_api     = EXCLUDED.total_api,
                 total_gravado = EXCLUDED.total_gravado,
                 status        = EXCLUDED.status,
@@ -81,6 +86,7 @@ public sealed class SyncControleRepository(NpgsqlDataSource dataSource)
                 atualizado_em = now()
             """, new
         {
+            EmpresaId = empresaId,
             Endpoint = endpoint,
             Mes = ConversaoData.ParaParametro(mes),
             TotalApi = totalApi is null ? (int?)null : (int)Math.Min(totalApi.Value, int.MaxValue),
@@ -90,12 +96,14 @@ public sealed class SyncControleRepository(NpgsqlDataSource dataSource)
         }, cancellationToken: ct));
     }
 
-    public async Task<int> IniciarExecucaoAsync(string tipo, CancellationToken ct)
+    public async Task<int> IniciarExecucaoAsync(string tipo, short? empresaId, CancellationToken ct)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         return await conn.ExecuteScalarAsync<int>(new CommandDefinition("""
-            INSERT INTO elite.sync_execucao (tipo, inicio, status) VALUES (@Tipo, now(), 'executando') RETURNING id
-            """, new { Tipo = tipo }, cancellationToken: ct));
+            INSERT INTO elite.sync_execucao (empresa_id, tipo, inicio, status)
+            VALUES (@EmpresaId, @Tipo, now(), 'executando')
+            RETURNING id
+            """, new { EmpresaId = empresaId, Tipo = tipo }, cancellationToken: ct));
     }
 
     public async Task FinalizarExecucaoAsync(int id, string status, int requisicoes, int inseridos, int atualizados, string? erro)

@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using EliteSync.Api.Models;
 using EliteSync.Infra;
-using Microsoft.Extensions.Options;
 
 namespace EliteSync.Api;
 
@@ -18,10 +17,7 @@ public sealed class NexusClient : IDisposable
 
     private const long TamanhoMaximoResposta = 64L * 1024 * 1024;
 
-    public static bool UrlSegura(string baseUrl) =>
-        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)
-        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
-        && string.IsNullOrEmpty(uri.UserInfo);
+    public static bool UrlSegura(string baseUrl) => EliteFinanceiro.Shared.NexusUrl.Segura(baseUrl);
 
     private readonly HttpClient _http;
     private readonly NexusOptions _opcoes;
@@ -31,9 +27,10 @@ public sealed class NexusClient : IDisposable
     private long _ultimaRequisicao;
     private int _requisicoes;
 
-    public NexusClient(IOptions<NexusOptions> opcoes, ILogger<NexusClient> log)
+    public NexusClient(NexusOptions opcoes, string token, ILogger<NexusClient> log)
     {
-        _opcoes = opcoes.Value;
+        EliteFinanceiro.Shared.Seguranca.CifraToken.ValidarToken(token);
+        _opcoes = opcoes;
         _log = log;
         _intervalo = TimeSpan.FromMilliseconds(Math.Max(0, _opcoes.IntervaloEntreRequisicoesMs));
 
@@ -48,7 +45,7 @@ public sealed class NexusClient : IDisposable
             Timeout = Timeout.InfiniteTimeSpan,
             MaxResponseContentBufferSize = TamanhoMaximoResposta,
         };
-        _http.DefaultRequestHeaders.Add("token", _opcoes.Token);
+        _http.DefaultRequestHeaders.Add("token", token);
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("EliteSync/1.0");
     }

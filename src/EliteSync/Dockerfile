@@ -1,7 +1,9 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
+COPY src/EliteFinanceiro.Shared/EliteFinanceiro.Shared.csproj src/EliteFinanceiro.Shared/
 COPY src/EliteSync/EliteSync.csproj src/EliteSync/
 RUN dotnet restore src/EliteSync/EliteSync.csproj
+COPY src/EliteFinanceiro.Shared/ src/EliteFinanceiro.Shared/
 COPY src/EliteSync/ src/EliteSync/
 RUN dotnet publish src/EliteSync/EliteSync.csproj -c Release -o /app --no-restore /p:UseAppHost=false
 

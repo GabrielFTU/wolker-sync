@@ -1,5 +1,4 @@
 using System.Text;
-using EliteSync.Api;
 using EliteSync.Api.Models;
 using EliteSync.Data;
 using EliteSync.Infra;
@@ -9,7 +8,6 @@ namespace EliteSync.Sync;
 
 public sealed class ModoTesteService(
     CargaInicialService cargaInicial,
-    NexusClient nexus,
     ContaPagarRepository pagarRepo,
     ContaReceberRepository receberRepo,
     SyncControleRepository controle,
@@ -18,40 +16,42 @@ public sealed class ModoTesteService(
 {
     private readonly SyncOptions _opcoes = opcoes.Value;
 
-    public async Task<bool> ExecutarAsync(CancellationToken ct)
+    public async Task<bool> ExecutarAsync(ContextoEmpresa ctx, CancellationToken ct)
     {
         var mes = Fuso.InicioDoMes(_opcoes.DataInicioCarga);
-        var execucao = await controle.IniciarExecucaoAsync("teste", ct);
-        var requisicoesAntes = nexus.Requisicoes;
+        var execucao = await controle.IniciarExecucaoAsync("teste", ctx.Id, ct);
+        var requisicoesAntes = ctx.Nexus.Requisicoes;
         var resultados = new Dictionary<Lado, ResultadoCarga?>();
 
-        log.LogWarning("MODO TESTE: carregando só {Mes:MM/yyyy} de pagar e receber. O worker encerra no final.", mes);
+        log.LogWarning("MODO TESTE: carregando só {Mes:MM/yyyy} de pagar e receber.", mes);
 
         try
         {
             foreach (var lado in CargaInicialService.Lados)
-                resultados[lado] = await cargaInicial.CarregarMesAsync(lado, mes, coletarAmostras: true, ct);
+                resultados[lado] = await cargaInicial.CarregarMesAsync(ctx, lado, mes, coletarAmostras: true, ct);
 
             var pagar = resultados[Lado.Pagar];
             var receber = resultados[Lado.Receber];
+            var e = ctx.Nome;
 
-            Secao("conta-pagar — lista (primeiro item)", pagar?.Amostras?.Primeiro);
-            Secao("conta-pagar — item com baixas", pagar?.Amostras?.ComBaixa ?? "(nenhum título do mês tem baixas)");
-            Secao("conta-pagar — item com apropriação e centro de custo", pagar?.Amostras?.ComApropriacao ?? "(nenhum no mês)");
-            Secao("contareceber — lista (primeiro item)", receber?.Amostras?.Primeiro);
-            Secao("contareceber — item com baixas", receber?.Amostras?.ComBaixa ?? "(nenhum título do mês tem baixas)");
+            Secao($"{e} — conta-pagar — lista (primeiro item)", pagar?.Amostras?.Primeiro);
+            Secao($"{e} — conta-pagar — item com baixas", pagar?.Amostras?.ComBaixa ?? "(nenhum título do mês tem baixas)");
+            Secao($"{e} — conta-pagar — item com apropriação e centro de custo", pagar?.Amostras?.ComApropriacao ?? "(nenhum no mês)");
+            Secao($"{e} — contareceber — lista (primeiro item)", receber?.Amostras?.Primeiro);
+            Secao($"{e} — contareceber — item com baixas", receber?.Amostras?.ComBaixa ?? "(nenhum título do mês tem baixas)");
 
             var uuidPagar = pagar?.Amostras?.ComBaixaUuid ?? pagar?.Amostras?.PrimeiroUuid;
             var uuidReceber = receber?.Amostras?.ComBaixaUuid ?? receber?.Amostras?.PrimeiroUuid;
             if (uuidPagar is not null)
-                Secao($"GET /{EndpointsNexus.DetalhePagar(uuidPagar)}", await ObterAsync(EndpointsNexus.DetalhePagar(uuidPagar), ct));
+                Secao($"{e} — GET /{EndpointsNexus.DetalhePagar(uuidPagar)}", await ObterAsync(ctx, EndpointsNexus.DetalhePagar(uuidPagar), ct));
             if (uuidReceber is not null)
             {
-                Secao($"GET /{EndpointsNexus.DetalheReceberV0(uuidReceber)}", await ObterAsync(EndpointsNexus.DetalheReceberV0(uuidReceber), ct));
-                Secao($"GET /{EndpointsNexus.DetalheReceberV1(uuidReceber)}", await ObterAsync(EndpointsNexus.DetalheReceberV1(uuidReceber), ct));
+                Secao($"{e} — GET /{EndpointsNexus.DetalheReceberV0(uuidReceber)}", await ObterAsync(ctx, EndpointsNexus.DetalheReceberV0(uuidReceber), ct));
+                Secao($"{e} — GET /{EndpointsNexus.DetalheReceberV1(uuidReceber)}", await ObterAsync(ctx, EndpointsNexus.DetalheReceberV1(uuidReceber), ct));
             }
 
             var relatorio = new StringBuilder();
+            relatorio.AppendLine($"Empresa: {e}");
             relatorio.AppendLine($"Mês carregado: {mes:MM/yyyy} (por data de emissão)");
             foreach (var (lado, r) in resultados)
             {
@@ -63,46 +63,58 @@ public sealed class ModoTesteService(
 
             relatorio.AppendLine();
             relatorio.AppendLine("Filtro de status (total informado pela Nexus, sem filtro de data):");
-            await ContarFiltroAsync(relatorio, EndpointsNexus.ListaPagar, "status=A&status=P",
+            await ContarFiltroAsync(ctx, relatorio, EndpointsNexus.ListaPagar, "status=A&status=P",
                 [new("status", "A"), new("status", "P")], ct);
             foreach (var s in new[] { "ABERTA", "PARCIAL", "A", "P" })
-                await ContarFiltroAsync(relatorio, EndpointsNexus.ListaReceber, $"status={s}", [new("status", s)], ct);
+                await ContarFiltroAsync(ctx, relatorio, EndpointsNexus.ListaReceber, $"status={s}", [new("status", s)], ct);
             relatorio.AppendLine($"  (configurado hoje: pagar {string.Join(",", _opcoes.StatusAbertoPagar)}; " +
                                  $"receber {string.Join(",", _opcoes.StatusAbertoReceber)})");
 
             relatorio.AppendLine();
             relatorio.AppendLine("Mapeamento tipo/status (valor da API -> normalizado). 'OUTRO' = não reconhecido, precisa ajustar:");
-            AdicionarContagens(relatorio, "conta_pagar", await pagarRepo.ContarTiposStatusAsync(ct));
-            AdicionarContagens(relatorio, "conta_receber", await receberRepo.ContarTiposStatusAsync(ct));
+            AdicionarContagens(relatorio, "conta_pagar", await pagarRepo.ContarTiposStatusAsync(ctx.Id, ct));
+            AdicionarContagens(relatorio, "conta_receber", await receberRepo.ContarTiposStatusAsync(ctx.Id, ct));
 
             relatorio.AppendLine();
-            relatorio.AppendLine($"Requisições à Nexus: {nexus.Requisicoes - requisicoesAntes}");
-            Secao("RESUMO DO MODO TESTE", relatorio.ToString(), json: false);
+            relatorio.AppendLine($"Requisições à Nexus: {ctx.Nexus.Requisicoes - requisicoesAntes}");
+            Secao($"RESUMO DO MODO TESTE — {e}", relatorio.ToString(), json: false);
 
             var ok = resultados.Values.All(r => r is { Conferido: true });
-            await controle.FinalizarExecucaoAsync(execucao, ok ? "ok" : "erro", nexus.Requisicoes - requisicoesAntes,
+            await controle.FinalizarExecucaoAsync(execucao, ok ? "ok" : "erro", ctx.Nexus.Requisicoes - requisicoesAntes,
                 resultados.Values.Sum(r => r?.Inseridos ?? 0), resultados.Values.Sum(r => r?.Atualizados ?? 0),
                 ok ? null : "Modo teste com divergência ou erro");
             return ok;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            await controle.FinalizarExecucaoAsync(execucao, "cancelado", nexus.Requisicoes - requisicoesAntes, 0, 0, "Interrompido");
+            await controle.FinalizarExecucaoAsync(execucao, "cancelado", ctx.Nexus.Requisicoes - requisicoesAntes, 0, 0, "Interrompido");
             throw;
         }
         catch (Exception ex)
         {
             LogErro.Registrar(log, ex, "Modo teste falhou");
-            await controle.FinalizarExecucaoAsync(execucao, "erro", nexus.Requisicoes - requisicoesAntes, 0, 0, ex.Message);
+            await controle.FinalizarExecucaoAsync(execucao, "erro", ctx.Nexus.Requisicoes - requisicoesAntes, 0, 0, ex.Message);
             return false;
         }
     }
 
-    private async Task<string> ObterAsync(string caminho, CancellationToken ct)
+    public async Task ConferirEntreEmpresasAsync(int quantidadeEmpresas, CancellationToken ct)
+    {
+        if (quantidadeEmpresas < 2) return;
+        var (pagar, receber) = await receberRepo.ContarUuidsRepetidosEntreEmpresasAsync(ct);
+        var texto = pagar == 0 && receber == 0
+            ? "OK: nenhum título aparece em mais de uma empresa. Cada token enxerga só os títulos do próprio CNPJ."
+            : $"ATENÇÃO: {pagar} títulos a pagar e {receber} a receber aparecem em mais de uma empresa.\n" +
+              "Os tokens provavelmente enxergam a mesma base. Os totais consolidados ficariam duplicados.\n" +
+              "Não suba a sincronização completa antes de conversarmos sobre isso.";
+        Secao("CONFERÊNCIA ENTRE EMPRESAS", texto, json: false);
+    }
+
+    private static async Task<string> ObterAsync(ContextoEmpresa ctx, string caminho, CancellationToken ct)
     {
         try
         {
-            return await nexus.ObterJsonAsync(caminho, ct) ?? "(404 — não encontrado)";
+            return await ctx.Nexus.ObterJsonAsync(caminho, ct) ?? "(404 — não encontrado)";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -110,12 +122,12 @@ public sealed class ModoTesteService(
         }
     }
 
-    private async Task ContarFiltroAsync(StringBuilder sb, string caminho, string descricao,
+    private static async Task ContarFiltroAsync(ContextoEmpresa ctx, StringBuilder sb, string caminho, string descricao,
         IReadOnlyList<KeyValuePair<string, string>> filtros, CancellationToken ct)
     {
         try
         {
-            var total = await nexus.ContarAsync(caminho, filtros, ct);
+            var total = await ctx.Nexus.ContarAsync(caminho, filtros, ct);
             sb.AppendLine($"  {caminho,-16} {descricao,-20} total={total}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -1,25 +1,30 @@
 using Dapper;
+using EliteFinanceiro.Shared.Seguranca;
 using EliteSync;
 using EliteSync.Api;
+using EliteSync.Cli;
 using EliteSync.Data;
 using EliteSync.Infra;
 using EliteSync.Sync;
 using Microsoft.Extensions.Logging.Console;
 using Npgsql;
 
-var builder = Host.CreateApplicationBuilder(args);
+var modoComando = args.Length > 0 && args[0] == "empresa";
+
+var builder = Host.CreateApplicationBuilder(modoComando ? [] : args);
 
 builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(o =>
 {
     o.SingleLine = true;
+    o.IncludeScopes = true;
     o.TimestampFormat = "dd/MM/yyyy HH:mm:ss ";
     o.ColorBehavior = LoggerColorBehavior.Disabled;
 });
+if (modoComando) builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 builder.Services.AddOptions<NexusOptions>()
     .Bind(builder.Configuration.GetSection(NexusOptions.Secao))
-    .Validate(o => !string.IsNullOrWhiteSpace(o.Token), "Nexus:Token não configurado (variável Nexus__Token / NEXUS_TOKEN no .env)")
     .Validate(o => NexusClient.UrlSegura(o.BaseUrl), "Nexus:BaseUrl precisa ser https (http só é aceito para localhost) e não pode conter usuário/senha")
     .ValidateOnStart();
 
@@ -39,23 +44,36 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 var csb = new NpgsqlConnectionStringBuilder(connectionString)
 {
-    ApplicationName = "EliteSync",
+    ApplicationName = modoComando ? "EliteSync-cli" : "EliteSync",
     Timezone = "America/Sao_Paulo",
 };
 builder.Services.AddSingleton(_ => new NpgsqlDataSourceBuilder(csb.ConnectionString).Build());
+
+var cifra = new CifraToken(builder.Configuration["Seguranca:ChaveTokens"]);
+builder.Services.AddSingleton(cifra);
 
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
 
-builder.Services.AddSingleton<NexusClient>();
+builder.Services.AddSingleton<EmpresaRepository>();
 builder.Services.AddSingleton<ContaPagarRepository>();
 builder.Services.AddSingleton<ContaReceberRepository>();
 builder.Services.AddSingleton<SyncControleRepository>();
+builder.Services.AddSingleton<FabricaContextoEmpresa>();
 builder.Services.AddSingleton<CarregadorTitulos>();
 builder.Services.AddSingleton<CargaInicialService>();
 builder.Services.AddSingleton<ModoTesteService>();
-builder.Services.AddHostedService<Worker>();
+if (!modoComando) builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();
-host.Run();
+
+if (modoComando)
+{
+    using var cts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+    return await EmpresaComando.ExecutarAsync(args, host.Services, cts.Token);
+}
+
+await host.RunAsync();
+return Environment.ExitCode;

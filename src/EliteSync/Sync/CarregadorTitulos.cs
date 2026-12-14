@@ -9,8 +9,8 @@ public enum Lado { Pagar, Receber }
 
 public static class EndpointsNexus
 {
-    public const string ListaPagar = "v0/conta-pagar";
-    public const string ListaReceber = "v0/contareceber";
+    public const string ListaPagar = EliteFinanceiro.Shared.NexusUrl.ListaPagar;
+    public const string ListaReceber = EliteFinanceiro.Shared.NexusUrl.ListaReceber;
 
     public static string Lista(Lado lado) => lado == Lado.Pagar ? ListaPagar : ListaReceber;
 
@@ -72,12 +72,12 @@ public sealed class Amostras
 }
 
 public sealed class CarregadorTitulos(
-    NexusClient nexus,
     ContaPagarRepository pagarRepo,
     ContaReceberRepository receberRepo,
     ILogger<CarregadorTitulos> log)
 {
     public async Task<ResultadoCarga> CarregarAsync(
+        ContextoEmpresa ctx,
         Lado lado,
         IReadOnlyList<KeyValuePair<string, string>> filtros,
         bool coletarAmostras,
@@ -86,7 +86,7 @@ public sealed class CarregadorTitulos(
         var r = new ResultadoCarga { Amostras = coletarAmostras ? new Amostras() : null };
         var caminho = EndpointsNexus.Lista(lado);
 
-        await foreach (var pagina in nexus.PaginarAsync(caminho, filtros, ct))
+        await foreach (var pagina in ctx.Nexus.PaginarAsync(caminho, filtros, ct))
         {
             r.TotalApi ??= pagina.Total;
 
@@ -94,13 +94,13 @@ public sealed class CarregadorTitulos(
             {
                 var lote = Ler(pagina.Itens, ContaPagarNexus.DeJson, r, lado);
                 ColetarAmostrasPagar(r.Amostras, lote);
-                Acumular(r, await pagarRepo.GravarLoteAsync(lote, ct), lote.Select(t => t.Uuid));
+                Acumular(r, await pagarRepo.GravarLoteAsync(ctx.Id, lote, ct), lote.Select(t => t.Uuid));
             }
             else
             {
                 var lote = Ler(pagina.Itens, ContaReceberNexus.DeJson, r, lado);
                 ColetarAmostrasReceber(r.Amostras, lote);
-                Acumular(r, await receberRepo.GravarLoteAsync(lote, ct), lote.Select(t => t.ContaUuid));
+                Acumular(r, await receberRepo.GravarLoteAsync(ctx.Id, lote, ct), lote.Select(t => t.ContaUuid));
             }
         }
 

@@ -3,6 +3,8 @@ SET search_path TO elite, public;
 CREATE OR REPLACE VIEW elite.vw_titulos AS
 SELECT
     'PAGAR'::text                           AS lado,
+    p.id,
+    p.empresa_id,
     p.uuid                                  AS uuid,
     p.pessoa_uuid,
     p.pessoa_nome,
@@ -26,6 +28,8 @@ UNION ALL
 
 SELECT
     'RECEBER'::text                           AS lado,
+    r.id,
+    r.empresa_id,
     r.conta_uuid                              AS uuid,
     r.pessoa_uuid,
     r.pessoa_nome,
