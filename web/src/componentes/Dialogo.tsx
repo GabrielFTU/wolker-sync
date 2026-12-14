@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
-type Props = { aberto: boolean; titulo: string; aoFechar: () => void; bloqueado?: boolean; children: ReactNode }
+type Props = { aberto: boolean; titulo: string; aoFechar: () => void; bloqueado?: boolean; largo?: boolean; children: ReactNode }
 
-export function Dialogo({ aberto, titulo, aoFechar, bloqueado, children }: Props) {
+export function Dialogo({ aberto, titulo, aoFechar, bloqueado, largo, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const idTitulo = useId()
 
@@ -16,7 +16,7 @@ export function Dialogo({ aberto, titulo, aoFechar, bloqueado, children }: Props
   return (
     <dialog
       ref={ref}
-      className="dialogo"
+      className={largo ? 'dialogo dialogo-largo' : 'dialogo'}
       aria-labelledby={idTitulo}
       onCancel={(e) => {
         e.preventDefault()

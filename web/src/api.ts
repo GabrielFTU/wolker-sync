@@ -80,7 +80,10 @@ export type Empresa = {
 
 export type EmpresaOpcao = { id: number; nome: string }
 
+
 export type FaixaAtraso = { faixa: 'A_VENCER' | '1_30' | '31_60' | '61_90' | 'MAIS_90'; saldo: number; quantidade: number }
+
+export type GrupoSaldo = { chave: string; rotulo: string; quantidade: number; saldo: number; vencido: number }
 
 export type ResumoReceber = {
   totais: {
@@ -96,6 +99,9 @@ export type ResumoReceber = {
   }
   faixas: FaixaAtraso[]
   maioresDevedores: { nome: string; quantidade: number; aberto: number; vencido: number; maiorAtraso: number | null }[]
+  porForma: GrupoSaldo[]
+  porEmpresa: GrupoSaldo[]
+  porMes: GrupoSaldo[]
   ultimaSincronizacao: string | null
 }
 
@@ -104,6 +110,7 @@ export type TituloReceber = {
   empresaId: number
   empresaNome: string
   cliente: string | null
+  descricao: string | null
   documento: string | null
   parcela: string | null
   formaPagamento: string | null
@@ -111,6 +118,7 @@ export type TituloReceber = {
   status: string | null
   emissao: string | null
   vencimento: string | null
+  mesVencimento: string | null
   valor: number | null
   saldo: number
   diasAtraso: number | null
@@ -121,6 +129,58 @@ export type PaginaTitulos = {
   total: number
   somaValor: number
   somaSaldo: number
+  meses: { mes: string | null; quantidade: number; valor: number; saldo: number }[]
   pagina: number
   tamanho: number
+}
+
+export type DetalheTitulo = {
+  titulo: {
+    id: number
+    empresaNome: string
+    empresaCnpj: string
+    contaUuid: string
+    idNexus: number | null
+    cliente: string | null
+    descricao: string | null
+    documento: string | null
+    parcela: number | null
+    quantidadeParcela: number | null
+    parcelaDescricao: string | null
+    formaPagamento: string | null
+    idImpressao: string | null
+    tipoOriginal: string | null
+    tipo: string | null
+    statusOriginal: string | null
+    status: string | null
+    emissao: string | null
+    vencimento: string | null
+    valor: number | null
+    saldo: number
+    diasAtraso: number | null
+    sincronizadoEm: string
+  }
+  baixas: { sequencia: number; data: string | null; valor: number | null; multa: number | null; juros: number | null; desconto: number | null; total: number | null }[]
+  totalRecebido: number
+  totalEstornado: number
+}
+
+export type Recebimentos = {
+  de: string
+  ate: string
+  totais: { recebidoBruto: number; qtdRecebimentos: number; estornos: number; qtdEstornos: number; liquido: number }
+  porMes: GrupoSaldo[]
+  porForma: GrupoSaldo[]
+  estornos: {
+    tituloId: number
+    cliente: string | null
+    documento: string | null
+    parcela: string | null
+    formaPagamento: string | null
+    empresaNome: string
+    data: string | null
+    valor: number
+    status: string | null
+    saldo: number
+  }[]
 }

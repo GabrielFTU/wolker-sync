@@ -51,3 +51,20 @@ export function formatarData(iso: string | null | undefined): string {
   const [a, m, d] = iso.slice(0, 10).split('-')
   return a && m && d ? `${d}/${m}/${a}` : '—'
 }
+
+const mesLongo = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const mesCurto = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+function dataDoMes(mes: string): Date | null {
+  const [a, m] = mes.split('-').map(Number)
+  return a && m ? new Date(Date.UTC(a, m - 1, 1)) : null
+}
+
+export function formatarMes(mes: string | null | undefined, longo = false): string {
+  if (!mes) return 'Sem vencimento'
+  const d = dataDoMes(mes)
+  if (!d) return mes
+  const t = (longo ? mesLongo : mesCurto).format(d).replace('.', '')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
